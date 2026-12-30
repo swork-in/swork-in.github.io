@@ -3404,6 +3404,48 @@
                 return;
             }
 
+            const passwordHash = hashPasswordSimple(password);
+            const url = (state.cloudSyncUrl || DEFAULT_CLOUD_URL).trim();
+
+            if (url) {
+                showToast('Verifying account...', 'info');
+                fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain' },
+                    body: JSON.stringify({ action: 'signin', email, passwordHash })
+                })
+                .then(r => r.json())
+                .then(res => {
+                    if (!res || !res.ok) {
+                        if (res && res.code === 'NOT_FOUND') {
+                            showToast(res.error || 'Account not found. Please Sign Up first.', 'error');
+                            switchAuthTab('signup');
+                            const signupEmail = document.getElementById('signup-email');
+                            if (signupEmail) signupEmail.value = email;
+                        } else {
+                            showToast((res && res.error) || 'Incorrect password. Please try again.', 'error');
+                        }
+                        return;
+                    }
+                    const accounts = getRegisteredAccounts();
+                    accounts[email] = { email, name: res.name || '', passwordHash };
+                    saveRegisteredAccounts(accounts);
+                    enterAppAfterAuth(email, res.name || '', `Welcome back, ${res.name || email}!`);
+                    pullFromCloudSync();
+                })
+                .catch(() => {
+                    // Offline fallback to local registry
+                    const accounts = getRegisteredAccounts();
+                    const account = accounts[email];
+                    if (account && account.passwordHash === passwordHash) {
+                        enterAppAfterAuth(email, account.name || '', `Welcome back (offline), ${account.name || email}!`);
+                    } else {
+                        showToast('Could not reach cloud server. Please check your internet connection.', 'error');
+                    }
+                });
+                return;
+            }
+
             const accounts = getRegisteredAccounts();
             const account = accounts[email];
             if (!account) {
@@ -3413,7 +3455,7 @@
                 if (signupEmail) signupEmail.value = email;
                 return;
             }
-            if (account.passwordHash !== hashPasswordSimple(password)) {
+            if (account.passwordHash !== passwordHash) {
                 showToast('Incorrect password. Please try again.', 'error');
                 return;
             }
@@ -3436,19 +3478,61 @@
                 return;
             }
 
+            const passwordHash = hashPasswordSimple(password);
+            const url = (state.cloudSyncUrl || DEFAULT_CLOUD_URL).trim();
+
+            if (url) {
+                showToast('Creating account...', 'info');
+                fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain' },
+                    body: JSON.stringify({ action: 'signup', email, name, passwordHash })
+                })
+                .then(r => r.json())
+                .then(res => {
+                    if (!res || !res.ok) {
+                        if (res && res.code === 'ALREADY_EXISTS') {
+                            showToast('Already Registered! Redirecting to Sign In...', 'error');
+                            switchAuthTab('signin');
+                            const loginEmail = document.getElementById('login-email');
+                            const loginPassword = document.getElementById('login-password');
+                            if (loginEmail) loginEmail.value = email;
+                            if (loginPassword) {
+                                loginPassword.value = '';
+                                setTimeout(() => loginPassword.focus(), 100);
+                            }
+                        } else {
+                            showToast((res && res.error) || 'Could not create account.', 'error');
+                        }
+                        return;
+                    }
+                    const accounts = getRegisteredAccounts();
+                    accounts[email] = { email, name, passwordHash, createdAt: res.createdAt || new Date().toISOString() };
+                    saveRegisteredAccounts(accounts);
+                    enterAppAfterAuth(email, name, `Account created! Database initialized for ${email}.`);
+                })
+                .catch(() => showToast('Could not reach cloud server. Please check your internet connection.', 'error'));
+                return;
+            }
+
             const accounts = getRegisteredAccounts();
             if (accounts[email]) {
-                showToast('This email is already registered. Please Sign In.', 'error');
+                showToast('Already Registered! Redirecting to Sign In...', 'error');
                 switchAuthTab('signin');
                 const loginEmail = document.getElementById('login-email');
+                const loginPassword = document.getElementById('login-password');
                 if (loginEmail) loginEmail.value = email;
+                if (loginPassword) {
+                    loginPassword.value = '';
+                    setTimeout(() => loginPassword.focus(), 100);
+                }
                 return;
             }
 
             accounts[email] = {
                 email,
                 name,
-                passwordHash: hashPasswordSimple(password),
+                passwordHash,
                 createdAt: new Date().toISOString()
             };
             saveRegisteredAccounts(accounts);
